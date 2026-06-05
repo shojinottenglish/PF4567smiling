@@ -1,0 +1,932 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Word Runner</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #f1f5f9; font-family: 'Inter', sans-serif; touch-action: none; }
+        #game-container { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 1; }
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 10; pointer-events: none; }
+        
+        .screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            background: rgba(5, 5, 16, 0.9); backdrop-filter: blur(5px);
+            transition: opacity 0.3s;
+        }
+        
+        .hidden { opacity: 0; pointer-events: none !important; display: none !important; }
+        
+        .neon-text {
+            color: #fff;
+            text-shadow: 0 0 5px #fff, 0 0 10px #fff, 0 0 20px #0ff, 0 0 40px #0ff, 0 0 80px #0ff;
+        }
+        
+        .neon-btn {
+            background: transparent;
+            color: #0ff;
+            border: 2px solid #0ff;
+            box-shadow: 0 0 10px #0ff, inset 0 0 10px #0ff;
+            transition: all 0.2s;
+            pointer-events: auto;
+            flex-shrink: 0;
+            width: 100%;
+            max-width: 300px;
+        }
+        .neon-btn:hover, .neon-btn:active {
+            background: #0ff; color: #000;
+            box-shadow: 0 0 20px #0ff, inset 0 0 20px #0ff;
+        }
+
+        .neon-btn-pink {
+            background: transparent;
+            color: #f0f;
+            border: 2px solid #f0f;
+            box-shadow: 0 0 10px #f0f, inset 0 0 10px #f0f;
+            transition: all 0.2s;
+            pointer-events: auto;
+            flex-shrink: 0;
+        }
+        .neon-btn-pink:hover, .neon-btn-pink:active {
+            background: #f0f; color: #000;
+            box-shadow: 0 0 20px #f0f, inset 0 0 20px #f0f;
+        }
+
+        #hud {
+            position: absolute; top: 0; left: 0; width: 100%; padding: 20px;
+            display: flex; flex-direction: column; align-items: center; gap: 10px;
+            pointer-events: none;
+        }
+
+        .english-prompt {
+            background: rgba(0, 0, 0, 0.8);
+            border: 2px solid #0ff;
+            box-shadow: 0 0 15px rgba(0, 255, 255, 0.5);
+            border-radius: 10px;
+            padding: 15px 20px;
+            font-size: 20px;
+            font-weight: bold;
+            color: white;
+            text-align: center;
+            width: 90%;
+            max-width: 800px;
+            white-space: pre-wrap;
+        }
+
+        #damage-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255, 0, 0, 0.5);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s;
+            z-index: 5;
+        }
+
+        #heal-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 255, 100, 0.4);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s;
+            z-index: 5;
+        }
+
+        #speedup-text {
+            position: absolute; top: 30%; left: 50%; transform: translate(-50%, -50%);
+            font-size: 48px; font-weight: 900; color: #ffeb3b;
+            text-shadow: 0 0 20px #ff9800;
+            opacity: 0; transition: opacity 0.3s;
+            z-index: 20; pointer-events: none;
+        }
+
+        /* 復習リスト用スタイル */
+        .review-list {
+            max-height: 40vh;
+            overflow-y: auto;
+            width: 90%;
+            max-width: 600px;
+            background: rgba(10, 5, 20, 0.85);
+            border: 2px solid #f0f;
+            box-shadow: 0 0 15px rgba(255, 0, 255, 0.3);
+            border-radius: 12px;
+            padding: 15px;
+            margin-bottom: 25px;
+            text-align: left;
+            pointer-events: auto; /* スクロール可能に */
+        }
+        
+        .review-list::-webkit-scrollbar { width: 8px; }
+        .review-list::-webkit-scrollbar-track { background: rgba(0,0,0,0.5); border-radius: 4px; }
+        .review-list::-webkit-scrollbar-thumb { background: #f0f; border-radius: 4px; }
+
+        .review-item {
+            border-bottom: 1px dashed #555;
+            padding: 12px 0;
+        }
+        .review-item:last-child { border-bottom: none; }
+        .review-en { font-weight: bold; color: #0ff; font-size: 1.1rem; line-height: 1.4; }
+        .review-jp { color: #ffeb3b; font-size: 1.1rem; font-weight: bold; margin-top: 6px; }
+        .review-header { color: #f0f; font-weight: 900; text-align: center; border-bottom: 2px solid #f0f; padding-bottom: 8px; margin-bottom: 10px; font-size: 1.3rem;}
+
+    </style>
+</head>
+<body>
+    <div id="game-container"></div>
+    <div id="damage-overlay"></div>
+    <div id="heal-overlay"></div>
+    <div id="speedup-text">SPEED UP! ⚡</div>
+    
+    <div id="ui-layer">
+        <div id="hud" class="hidden">
+            <div class="flex justify-between w-full px-4 max-w-4xl">
+                <div class="text-white text-xl font-bold bg-black/50 px-4 py-2 rounded border border-pink-500 shadow-[0_0_10px_#f0f]">
+                    Lives: <span id="lives-display" class="text-pink-400">❤️❤️❤️</span>
+                </div>
+                <div class="text-white text-xl font-bold bg-black/50 px-4 py-2 rounded border border-cyan-500 shadow-[0_0_10px_#0ff]">
+                    <span id="score-display">0</span> / <span id="max-score-display">0</span>
+                </div>
+            </div>
+            <div class="english-prompt" id="en-prompt">
+                Question Text
+            </div>
+        </div>
+
+        <div id="screen-menu" class="screen">
+            <h1 class="text-5xl md:text-7xl font-black neon-text mb-4 text-center">WORD<br>RUNNER</h1>
+            <p class="text-white mb-6 text-center px-4 font-bold text-sm md:text-base max-w-2xl">
+                迫りくる選択肢の壁をぶち破れ！<br><br>
+                <span class="text-yellow-400">※たまに「すべて不正解」の壁が来ます。<br>その時は上にスワイプしてジャンプ回避！</span><br><br>
+                <span class="text-cyan-400">⚡5問正解ごとにスピードアップ！⚡</span><br>
+                <span class="text-pink-400">❤️ピンチの時は回復アイテムが1.5秒だけ出現！（1プレイ2回まで）</span>
+            </p>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-2 w-full max-w-2xl px-4 justify-items-center">
+                <button class="neon-btn py-3 px-6 rounded-full font-bold text-lg" onclick="startGame('STEP04')">STEP 04: 不定詞と動名詞</button>
+                <button class="neon-btn py-3 px-6 rounded-full font-bold text-lg" onclick="startGame('STEP05')">STEP 05: 不定詞</button>
+                <button class="neon-btn py-3 px-6 rounded-full font-bold text-lg" onclick="startGame('STEP06')">STEP 06: 動名詞</button>
+                <button class="neon-btn py-3 px-6 rounded-full font-bold text-lg" onclick="startGame('STEP07')">STEP 07: 分詞</button>
+            </div>
+        </div>
+
+        <div id="screen-gameover" class="screen hidden pointer-events-auto">
+            <h2 class="text-6xl font-black text-red-500 mb-2 mt-4" style="text-shadow: 0 0 20px red;">GAME OVER</h2>
+            <p class="text-white mb-4 text-xl font-bold">ライフがなくなりました...</p>
+            
+            <div id="gameover-review" class="review-list"></div>
+
+            <div class="flex gap-4 mb-4">
+                <button class="neon-btn py-3 px-6 rounded-full font-bold text-lg" onclick="startGame(gameState.currentCategory)">もう一度挑戦</button>
+                <button class="neon-btn-pink py-3 px-6 rounded-full font-bold text-lg" onclick="showScreen('screen-menu')">MENU</button>
+            </div>
+        </div>
+
+        <div id="screen-victory" class="screen hidden pointer-events-auto">
+            <h2 class="text-5xl md:text-7xl font-black text-transparent bg-clip-text bg-gradient-to-r from-yellow-300 to-yellow-600 mb-2 mt-4" style="filter: drop-shadow(0 0 15px rgba(255,215,0,0.6));">YOU DID IT!</h2>
+            <p class="text-cyan-100 text-xl mb-4 font-bold" id="victory-text">全問連続クリア達成！</p>
+            
+            <div id="victory-review" class="review-list"></div>
+
+            <div class="flex gap-4 mb-4">
+                <button class="neon-btn py-3 px-6 rounded-full font-bold text-lg" onclick="startGame(gameState.currentCategory)">もう一度挑戦</button>
+                <button class="neon-btn-pink py-3 px-6 rounded-full font-bold text-lg" onclick="showScreen('screen-menu')">MENU</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 4択問題データ ---
+        const QUESTIONS_DATA = {
+          "STEP04": [
+            { id: "F-026", text: "I’ve decided (   ) a lawyer.", opts: ["becoming", "become", "became", "to become"], ans: 3 },
+            { id: "F-027", text: "I’ve finished (   ) the room, and I’m really hungry. What’s for dinner?", opts: ["cleaning", "to clean", "cleaned", "being cleaned"], ans: 0 },
+            { id: "F-028", text: "Remember (   ) the door before you leave.", opts: ["close", "to close", "closing", "you close"], ans: 1 },
+            { id: "F-029", text: "I want you (   ) English to communicate with the world.", opts: ["learn", "learned", "learning", "to learn"], ans: 3 },
+            { id: "F-030", text: "Mary saw a police officer (   ) the room.", opts: ["enter", "enters", "to enter", "have entered"], ans: 0 },
+            { id: "F-031", text: "Don’t (   ) the students enter this room.", opts: ["allow", "let", "permit", "admit"], ans: 1 },
+            { id: "A-01", text: "I’ve decided (   ) here. I’m tired.", opts: ["stay", "stayed", "staying", "to stay"], ans: 3 },
+            { id: "A-02", text: "Father promised (   ) his son to the zoo on Sunday.", opts: ["taking", "took", "to take", "have taken"], ans: 2 },
+            { id: "A-03", text: "The doctor has advised me not to eat eggs anymore, so I’ve stopped (   ) them.", opts: ["to have bought", "buying", "for buying", "to buy"], ans: 1 },
+            { id: "A-04", text: "Have you finished (   ) your essay?", opts: ["to write", "writing", "to have written", "to be writing"], ans: 1 },
+            { id: "A-05", text: "I can’t afford (   ) a new car.", opts: ["to buying", "to buy", "buy", "bought"], ans: 1 },
+            { id: "A-06", text: "You had better avoid (   ) anything to embarrass your parents.", opts: ["say", "to say", "saying", "to have said"], ans: 2 },
+            { id: "A-07", text: "You ought to think about giving up (   ). It’s bad for your health.", opts: ["smoking", "to smoke", "smoke", "being smoking"], ans: 0 },
+            { id: "A-08", text: "Have you ever considered (   ) in Canada?", opts: ["to work", "being working", "to be worked", "working"], ans: 3 },
+            { id: "A-09", text: "After a lot of problems she (   ) to learn to drive a car.", opts: ["gave up", "managed", "put off", "succeeded"], ans: 1 },
+            { id: "A-10", text: "I will never forget (   ) Paris last year. It was the best holiday I’ve ever had.", opts: ["to visit", "visit", "visited", "visiting"], ans: 3 },
+            { id: "A-11", text: "This story never (   ) to impress the audience.", opts: ["sees", "fails", "makes", "becomes"], ans: 1 },
+            { id: "A-12", text: "Please remember (   ) by his office before you go home.", opts: ["having stopped", "stop", "to stopping", "to stop"], ans: 3 },
+            { id: "A-13", text: "I remember (   ) Manhattan on business as a young journalist.", opts: ["to visit", "visiting", "visit", "visited"], ans: 1 },
+            { id: "A-14", text: "Don’t forget (   ) an appointment before you go to see the dentist.", opts: ["making", "to be making", "to have been making", "to make"], ans: 3 },
+            { id: "A-15", text: "We tried (   ) on the door several times, but there was no answer.", opts: ["knock", "knocking", "to knocking", "have knocked"], ans: 1 },
+            { id: "A-16", text: "His grandfather wants (   ) study to become an engineer.", opts: ["him that", "he that", "him to", "to him"], ans: 2 },
+            { id: "A-17", text: "The doctor advised (   ) a complete rest.", opts: ["her to take", "her take", "her taken", "her taking"], ans: 0 },
+            { id: "A-18", text: "We all tried to (   ) her to dance.", opts: ["argue", "persuade", "claim", "prevent"], ans: 1 },
+            { id: "A-19", text: "Several people saw him (   ) the bag.", opts: ["to be taken", "take", "to take", "took"], ans: 1 },
+            { id: "A-20", text: "I know the song very well because I often heard my father (   ) it.", opts: ["sang", "sung", "sings", "sing"], ans: 3 },
+            { id: "A-21", text: "My mother wouldn’t (   ) me eat more than one ice cream a day.", opts: ["admit", "get", "let", "permit"], ans: 2 },
+            { id: "A-22", text: "The ending of the movie was so touching that it made everyone (   ).", opts: ["to cry", "to crying", "cry", "in cry"], ans: 2 },
+            { id: "A-23", text: "I don’t know how I can get my children (   ) their homework.", opts: ["did", "do", "done", "to do"], ans: 3 },
+            { id: "A-24", text: "Because my mother was sick in bed, she had me (   ) the dishes after dinner.", opts: ["wash", "washed", "have washed", "to wash"], ans: 0 },
+            { id: "B-01", text: "If you are the kind of person who suffers from stress, you should consider (   ) more time to relax.", opts: ["to take", "taking", "take", "taken"], ans: 1 },
+            { id: "B-02", text: "Sometimes students avoid (   ) at the teacher if they don’t know the answer.", opts: ["to look", "look", "looking", "looked"], ans: 2 },
+            { id: "B-03", text: "Computers allow engineers (   ) dozens of options without producing expensive models.", opts: ["test", "to test", "testing", "to testing"], ans: 1 },
+            { id: "B-04", text: "Although we are concerned with the problem of energy sources, we must not fail (   ) the need for environmental protection.", opts: ["recognizing", "to recognize", "recognize", "recognized"], ans: 1 },
+            { id: "B-05", text: "I remember (   ) at the kitchen table in our Kuala Lumpur home when I was eight, watching my mother fix dinner.", opts: ["to sit", "sit", "sat", "sitting"], ans: 3 },
+            { id: "C-01", text: "Don’t (   ) back before it gets dark.", opts: ["forget coming", "forget to come", "forget come", "forget to coming"], ans: 1 },
+            { id: "C-02", text: "Do you (   ) you to the station?", opts: ["want my driving", "want me drive", "want me to drive", "want me driving"], ans: 2 },
+            { id: "C-03", text: "Medical advancements have enabled (   ) longer.", opts: ["people live", "people living", "people to live", "people for living"], ans: 2 },
+            { id: "C-04", text: "Susan’s words caused (   ) his mind.", opts: ["Peter to change", "Peter changing", "Peter change", "Peter changed"], ans: 0 },
+            { id: "C-05", text: "The teacher made the students (   ) to get to know each other in the first class.", opts: ["to introduce themselves", "introduce themselves", "introducing themselves", "introduced themselves"], ans: 1 }
+          ],
+          "STEP05": [
+            { id: "F-032", text: "It is natural (   ) babies to cry when they are hungry.", opts: ["some", "that", "for", "at"], ans: 2 },
+            { id: "F-033", text: "Jack had found (   ) hard to talk to Beth.", opts: ["it", "of", "out", "that"], ans: 0 },
+            { id: "F-034", text: "I have nothing (   ). Will you lend me your pencil?", opts: ["to write", "to write with", "to write for", "to write by"], ans: 1 },
+            { id: "F-035", text: "Caesar entered the town (   ) that the enemy had fled already.", opts: ["of finding", "found", "only to find", "only to be found"], ans: 2 },
+            { id: "F-036", text: "It is very kind (   ) you to give me a ride to the station.", opts: ["of", "for", "to", "in"], ans: 0 },
+            { id: "F-037", text: "Through this program we hope to persuade school children (   ) smoking or drugs.", opts: ["to not try", "not to try", "try not to", "try to not"], ans: 1 },
+            { id: "F-038", text: "My father has just got home from Italy. He (   ) his trip very much.", opts: ["seems to have enjoyed", "has seemed to enjoy", "seems to enjoy", "seems to be enjoying"], ans: 0 },
+            { id: "F-039", text: "Mr. Thompson was (   ) to buy such an expensive car.", opts: ["rich enough", "too rich", "so rich", "less rich"], ans: 0 },
+            { id: "F-040", text: "The trouble with you is that you do not know (   ) manage your time.", opts: ["how do", "how to", "how do you", "how you are"], ans: 1 },
+            { id: "F-041", text: "Strange (   ), I didn’t really enjoy the musical.", opts: ["said", "saying", "to say", "say"], ans: 2 },
+            { id: "A-01", text: "It is difficult (   ) the English exam.", opts: ["in passing", "to passed", "to pass", "pass"], ans: 2 },
+            { id: "A-02", text: "The young woman had no one (   ) with about her future.", opts: ["to talk", "talking", "of talking", "to have talked"], ans: 0 },
+            { id: "A-03", text: "Susan opened the box, (   ) to find it empty.", opts: ["but", "next", "only", "soon"], ans: 2 },
+            { id: "A-04", text: "His grandfather lived (   ) ninety-two and was the head of the company for many years.", opts: ["being", "to be", "for being", "till he would be"], ans: 1 },
+            { id: "A-05", text: "It was careless (   ) him to forget to lock the door.", opts: ["for", "of", "with", "to"], ans: 1 },
+            { id: "A-06", text: "My friends were warned (   ) the mountain in such bad weather.", opts: ["in climbing", "not to climb", "of no climbing", "to climb"], ans: 1 },
+            { id: "A-07", text: "Half of the houses on the island are said (   ) damaged by the typhoon.", opts: ["having", "to be being", "to have", "to have been"], ans: 3 },
+            { id: "A-08", text: "The boy turned on his father’s computer, though he had been told (   ).", opts: ["not do it", "not to", "to do not", "to not"], ans: 1 },
+            { id: "A-09", text: "The textbook is (   ) for a college student to read.", opts: ["easy enough", "so easy as", "so easy that", "such easy"], ans: 0 },
+            { id: "A-10", text: "Mr. Smith doesn’t know (   ) a computer and is afraid to touch one.", opts: ["way to use", "how he should to use", "the way of use", "how to use"], ans: 3 },
+            { id: "A-11", text: "I can’t decide (   ) go to Australia or New Zealand.", opts: ["to if", "whether", "whether to", "to whether"], ans: 2 },
+            { id: "A-12", text: "To begin (   ), let’s have a look at Chapter 5.", opts: ["from", "by", "for", "with"], ans: 3 },
+            { id: "A-13", text: "To (   ) the truth, I still haven’t finished my homework.", opts: ["say", "tell", "speak", "mention"], ans: 1 },
+            { id: "A-14", text: "“I heard you were invited to the President’s party.” “Yes. I was surprised at how easy the President was (   ).”", opts: ["for talking", "talking to", "to talk", "to talk to"], ans: 3 },
+            { id: "A-15", text: "The river is dangerous to (   ) in July.", opts: ["being swum", "swim in", "swim it", "swimming"], ans: 1 },
+            { id: "A-16", text: "She went to France in (   ) to study French.", opts: ["as", "intention", "order", "spite"], ans: 2 },
+            { id: "A-17", text: "The girl was so kind (   ) me to the station.", opts: ["as to take", "of taking", "in order to take", "that it takes"], ans: 0 },
+            { id: "A-18", text: "The problem was (   ) difficult for him to solve.", opts: ["too", "to", "two", "so"], ans: 0 },
+            { id: "A-19", text: "We talked quietly (   ) disturb him in his study.", opts: ["not so as to", "so not as to", "so as not to", "so as to no"], ans: 2 },
+            { id: "B-01", text: "Crops are believed to increase their sweetness when (   ) in snow.", opts: ["preserving", "to preserve", "preserved", "preserve"], ans: 2 },
+            { id: "B-02", text: "It is up to the organizers of the concert to decide whether or not (   ) profits from the concert to victims.", opts: ["give", "to give", "giving", "to giving"], ans: 1 },
+            { id: "B-03", text: "It is clear to me that John is (   ) to be given more responsibility for product development.", opts: ["enough experienced", "experienced enough", "experiencing enough", "enough experiencing"], ans: 1 },
+            { id: "C-01", text: "At first, I found (   ) to my new life.", opts: ["it difficult getting used", "difficult to get used", "it difficult to get used", "it difficult get used"], ans: 2 },
+            { id: "C-02", text: "This house is large (   ) in.", opts: ["for us enough to live", "enough for us to live", "enough for us living", "to live for us enough"], ans: 1 },
+            { id: "C-03", text: "I went to Mr. Ford’s office (   ) that he had left.", opts: ["only to find", "only finding", "finding only", "only for finding"], ans: 0 },
+            { id: "C-04", text: "I listened to Professor Smith carefully so (   ) a single word.", opts: ["as not to miss", "as to not miss", "not as to miss", "not to miss as"], ans: 0 },
+            { id: "C-05", text: "I had no opportunity (   ) it with her.", opts: ["discuss", "to discussing", "for discuss", "to discuss"], ans: 3 },
+            { id: "C-06", text: "Mr. Miller thought (   ) to study English.", opts: ["important for his son", "it important for his son", "his son important", "it important his son"], ans: 1 },
+            { id: "C-07", text: "He arrived early at the ticket office only (   ) that all the tickets for the show had already been sold out.", opts: ["to be told", "telling", "being told", "to tell"], ans: 0 },
+            { id: "C-08", text: "The thief seems to have worn gloves in order (   ) any fingerprints when he broke in.", opts: ["to not leave", "to leave not", "not to leave", "not leaving"], ans: 2 }
+          ],
+          "STEP06": [
+            { id: "F-042", text: "You should always remember to brush your teeth after (   ).", opts: ["ate", "eating", "was eaten", "have eaten"], ans: 1 },
+            { id: "F-043", text: "My manager insists on (   ) the meeting in place of him.", opts: ["me attend", "me to attend", "my attendance", "my attending"], ans: 3 },
+            { id: "F-044", text: "I’m sorry for (   ) your email sooner.", opts: ["not to answer", "not having answered", "not to have answer", "no answering"], ans: 1 },
+            { id: "F-045", text: "She is not used to (   ) formal letters.", opts: ["writing", "write", "writes", "written"], ans: 0 },
+            { id: "F-046", text: "She didn’t mean to make him feel like (   ).", opts: ["cried", "cry", "crying", "to cry"], ans: 2 },
+            { id: "F-047", text: "It is no (   ) crying over spilt milk.", opts: ["while", "time", "help", "use"], ans: 3 },
+            { id: "F-048", text: "There is (   ) what will happen to us tomorrow.", opts: ["no having told", "no telling", "not telling", "not to tell"], ans: 1 },
+            { id: "F-049", text: "My father received an email saying that Meg had succeeded in (   ) a new job.", opts: ["find", "to find", "found", "finding"], ans: 3 },
+            { id: "F-050", text: "This bicycle needs (   ).", opts: ["of fixing", "being fixed", "fixing", "of being fixed"], ans: 2 },
+            { id: "A-01", text: "Ken obtained a driver’s license before (   ) the university.", opts: ["to enter", "entering", "his entrance", "he had entering"], ans: 1 },
+            { id: "A-02", text: "His doctor insists (   ) for a few days.", opts: ["on he is resting", "him on rest", "on his resting", "him resting"], ans: 2 },
+            { id: "A-03", text: "“Mother, this summer I want to travel abroad alone.” “What? I can’t agree to (   ) alone.”", opts: ["your travel", "your traveling", "you to travel", "you to be traveled"], ans: 1 },
+            { id: "A-04", text: "Some people showed up at the wedding party without (   ).", opts: ["invited", "being invited", "they are invited", "invite"], ans: 1 },
+            { id: "A-05", text: "He repents of (   ) his studies in his school days.", opts: ["having neglected", "being neglected", "having been neglected", "neglecting in"], ans: 0 },
+            { id: "A-06", text: "I (   ) the food in the university cafeteria.", opts: ["used to eating", "am used to eat", "am used to eating", "would use to eat"], ans: 2 },
+            { id: "A-07", text: "Though it’s very cold tonight, do you feel like (   )?", opts: ["go", "to go", "gone", "going out"], ans: 3 },
+            { id: "A-08", text: "There is no (   ) what will happen in the near future.", opts: ["to know", "knowing", "known", "knowingness"], ans: 1 },
+            { id: "A-09", text: "It is no use (   ) her any advice.", opts: ["by giving", "give", "giving", "of giving"], ans: 2 },
+            { id: "A-10", text: "My sister is looking forward (   ) abroad after graduation.", opts: ["to go", "going", "go", "to going"], ans: 3 },
+            { id: "A-11", text: "When it comes (   ), John is definitely the best in his class.", opts: ["for jog", "for jogging", "to jog", "to jogging"], ans: 3 },
+            { id: "A-12", text: "After visiting Los Angeles, I plan on (   ) in San Francisco for next month’s meeting.", opts: ["to staying", "to stay", "staying", "stay"], ans: 2 },
+            { id: "A-13", text: "This printer (   ). It doesn’t work at all.", opts: ["needs repairing", "needs to repair", "has to repair", "must be repairing"], ans: 0 },
+            { id: "A-14", text: "I have a strong objection (   ) treated like this.", opts: ["to be", "to being", "whether I am", "whether I should be"], ans: 1 },
+            { id: "B-01", text: "Nancy was so happy that she felt like (   ) a song.", opts: ["to sing", "singing", "sing", "sang"], ans: 1 },
+            { id: "B-02", text: "The teacher criticized her for (   ) the same mistake again and again.", opts: ["make", "to make", "made", "making"], ans: 3 },
+            { id: "B-03", text: "Mrs. Smith in the administration can be relied upon when it comes (   ) students’ problems.", opts: ["handle", "to handle", "to handling", "in handling"], ans: 2 },
+            { id: "C-01", text: "It is useless to try to persuade him to do the work.\n＝ It is (   ) trying to persuade him to do the work.", opts: ["not use", "no use", "useless to", "no help"], ans: 1 },
+            { id: "C-02", text: "We thought it impossible to deny the fact.\n＝ We thought that there was no (   ) the fact.", opts: ["deny", "to deny", "to denying", "denying"], ans: 3 },
+            { id: "C-03", text: "You must have your shirt mended.\n＝ Your shirt (   ) mending.", opts: ["needs", "wants to", "has to", "must"], ans: 0 },
+            { id: "D-01", text: "He regrets (   ) lazy in his youth.", opts: ["being", "to be", "having been", "to have been"], ans: 2 },
+            { id: "D-02", text: "(   ) taking a walk in the new park?", opts: ["How do you say to", "What do you say to", "What do you think of", "How do you think about"], ans: 1 },
+            { id: "D-03", text: "I’m still not used to (   ) by myself.", opts: ["live", "living", "be living", "have lived"], ans: 1 },
+            { id: "D-04", text: "...there is no (   ) that it is always associated with our fears.", opts: ["deny", "to deny", "denied", "denying"], ans: 3 },
+            { id: "D-05", text: "I don’t feel (   ) having anything sweet for breakfast.", opts: ["like", "to", "as", "that"], ans: 0 },
+            { id: "D-06", text: "There is no good reason (   ) women less than men if they do the same job.", opts: ["to pay", "for paying", "in paying", "to paying"], ans: 1 },
+            { id: "D-07", text: "Nobody in the room heard his story without (   ) to tears.", opts: ["moved", "moving", "to be moved", "being moved"], ans: 3 }
+          ],
+          "STEP07": [
+            { id: "F-051", text: "Some of your (   ) items were found this morning.", opts: ["loss", "losing", "lost", "lose"], ans: 2 },
+            { id: "F-052", text: "The tall man (   ) near the door is my father.", opts: ["stood", "stands", "standing", "is standing"], ans: 2 },
+            { id: "F-053", text: "Please remain (   ) for a couple of minutes.", opts: ["in seat", "seating", "to seat", "seated"], ans: 3 },
+            { id: "F-054", text: "I sometimes heard my father (   ) a song in the bathroom late at night.", opts: ["singing", "to sing", "to be singing", "having sung"], ans: 0 },
+            { id: "F-055", text: "She heard her name (   ) from behind.", opts: ["call", "to call", "calling", "called"], ans: 3 },
+            { id: "F-056", text: "Because the room was terribly noisy, I couldn’t make myself (   ).", opts: ["hear", "heard", "hearing", "to hear"], ans: 1 },
+            { id: "F-057", text: "(   ), Naomi remained silent.", opts: ["What to say not knowing", "Not what to say knowing", "Not knowing what to say", "Don’t knowing what to say"], ans: 2 },
+            { id: "F-058", text: "(   ) from the plane, the islands were very pretty.", opts: ["Seeing", "Seen", "To see", "To be seen"], ans: 1 },
+            { id: "F-059", text: "(   ) a fine day yesterday, I took my son fishing.", opts: ["Being", "Having been", "It being", "It was"], ans: 2 },
+            { id: "F-060", text: "(   ) the joke before, I didn’t find it funny the second time.", opts: ["Hearing", "Heard", "Having heard", "Hear"], ans: 2 },
+            { id: "F-061", text: "We will come tomorrow, (   ).", opts: ["weather permitting", "weather permits", "weather to permit", "weather permitted"], ans: 0 },
+            { id: "F-062", text: "The boss was standing at the door with her (   ).", opts: ["fold arms", "arms folded", "folds arms", "arms to fold"], ans: 1 },
+            { id: "A-01", text: "She didn’t check if she had a clean (   ) shirt.", opts: ["iron", "ironed", "having ironed", "being ironed"], ans: 1 },
+            { id: "A-02", text: "The boy (   ) in the accident was taken to the hospital.", opts: ["injuring", "to injure", "injured", "has injured"], ans: 2 },
+            { id: "A-03", text: "The quality of the sound (   ) from those speakers shows why they are so expensive.", opts: ["comes", "is coming", "came", "coming"], ans: 3 },
+            { id: "A-04", text: "The colorful cell phones (   ) at the store are popular among young people.", opts: ["are sold", "sell", "sold", "to have sold"], ans: 2 },
+            { id: "A-05", text: "The poor baby elephant was found (   ) from its mother in the eastern part of Sri Lanka.", opts: ["selected", "separated", "selecting", "separating"], ans: 1 },
+            { id: "A-06", text: "Keep the water (   ) until it gets hot.", opts: ["run", "to run", "running", "to be running"], ans: 2 },
+            { id: "A-07", text: "I have heard this song (   ) many times on the radio.", opts: ["sing", "singing", "sung", "to sing"], ans: 2 },
+            { id: "A-08", text: "The background music was so loud that I couldn’t make myself (   ).", opts: ["hear", "heard", "to hear", "hearing"], ans: 1 },
+            { id: "A-09", text: "(   ) way to go, I had to guess.", opts: ["Knowing what", "To know not which", "Not to know what", "Not knowing which"], ans: 3 },
+            { id: "A-10", text: "(   ) Sunday, the bank was closed.", opts: ["Being", "Being it", "It being", "It was"], ans: 2 },
+            { id: "A-11", text: "There (   ) no further problems to discuss, we called off the meeting.", opts: ["being", "be", "are", "is"], ans: 0 },
+            { id: "A-12", text: "(   ) from this angle, the doll looks more attractive.", opts: ["On viewing", "To view", "Viewed", "Viewing"], ans: 2 },
+            { id: "A-13", text: "What (   ) in that country?", opts: ["is the speaking language", "the language is spoken", "is the language a speaking", "is the language spoken"], ans: 3 },
+            { id: "A-14", text: "Bob listened to my account with (   ).", opts: ["him closed eyes", "his eyes closed", "closing his eyes", "his eyes closing"], ans: 1 },
+            { id: "A-15", text: "Ted’s family is going to the lake for a picnic tomorrow, weather (   ).", opts: ["permits", "permitted", "permitting", "will permit"], ans: 2 },
+            { id: "A-16", text: "(   ) his age, he still has a good memory.", opts: ["To consider", "It considered", "Considered", "Considering"], ans: 3 },
+            { id: "A-17", text: "It’s a shame that none of the people (   ) for the job were accepted.", opts: ["apply", "applying", "applied", "application"], ans: 1 },
+            { id: "A-18", text: "We don’t know if we can proceed with the project yet. We’ll keep you (   ).", opts: ["inform", "informed", "informing", "to inform"], ans: 1 },
+            { id: "A-19", text: "(   ) late without an appointment, I had to wait to see the doctor.", opts: ["Arrived", "Had arrived", "Having arrived", "Being arrived"], ans: 2 },
+            { id: "A-20", text: "(   ) from what he says, the situation is bad.", opts: ["Judge", "Judgment", "Judging", "Is judged"], ans: 2 },
+            { id: "A-21", text: "(   ) what their teacher said, the students were satisfied.", opts: ["Having understood", "Understood", "To understand", "Should understand"], ans: 0 },
+            { id: "B-01", text: "I had no difficulty in making myself (   ) in English when I went to America last summer.", opts: ["understand", "understanding", "understood", "to understand"], ans: 2 },
+            { id: "B-02", text: "The Osaka Expo (   ) in 1970 is usually seen as marking a shift in the perception of Japanese culture abroad.", opts: ["hold", "holding", "held", "to hold"], ans: 2 },
+            { id: "B-03", text: "(   ) with last year, reported earnings in the first quarter of this year increased 30 percent.", opts: ["Compare", "Comparing", "Compared", "To compare"], ans: 2 },
+            { id: "B-04", text: "All things (   ), he was lucky enough to get it at such a low price.", opts: ["to consider", "considering", "having considered", "considered"], ans: 3 },
+            { id: "B-05", text: "(   ) on a roadside outside the city, she was taken to hospital but died soon afterwards.", opts: ["Having discovered", "Discovering", "Discovered", "To discover"], ans: 2 },
+            { id: "B-06", text: "Most children (   ) two through four have a period when they are a bit afraid of animals.", opts: ["age", "aged", "aging", "to age"], ans: 1 },
+            { id: "C-01", text: "(   ) from the look of the sky, it will rain in the afternoon.", opts: ["Judge", "Judged", "Judging", "To judge"], ans: 2 },
+            { id: "C-02", text: "The child was found (   ) in a parked car near the elementary school.", opts: ["sleep", "sleeping", "slept", "to sleeping"], ans: 1 },
+            { id: "C-03", text: "I tried in vain to make myself (   ) above the noise.", opts: ["hear", "hearing", "heard", "to hear"], ans: 2 },
+            { id: "C-04", text: "I remained silent, not (   ) what to say.", opts: ["to know", "knowing", "known", "have known"], ans: 1 },
+            { id: "C-05", text: "That tall man (   ) on the bench under the tree looks familiar to me.", opts: ["sitting", "sit", "sat", "to sit"], ans: 0 },
+            { id: "C-06", text: "She told me that she saw him (   ) tennis.", opts: ["to play", "played", "playing", "plays"], ans: 2 },
+            { id: "C-07", text: "I finally got to the bus stop (   ) another thirty minutes’ walk.", opts: ["followed", "following", "to follow", "follow"], ans: 1 },
+            { id: "C-08", text: "Let’s give an award to the best attraction (   ) by visitors.", opts: ["voting for", "vote for", "voted for", "to vote for"], ans: 2 },
+            { id: "C-09", text: "She stood (   ) at the pretty flowers in the garden.", opts: ["looking", "look", "looked", "to look"], ans: 0 }
+          ]
+        };
+
+        const gameState = {
+            status: 'menu', 
+            currentCategory: '',
+            score: 0,
+            lives: 3,
+            maxQuestions: 0,
+            currentQuestions: [],
+            questionIndex: 0,
+            mistakes: [], 
+            
+            // 3D/Action State
+            playerLane: 1, // 0:Left, 1:Center, 2:Right
+            correctLane: 1,
+            currentIsAllWrong: false, // 全て不正解ギミック
+            
+            walls: [], 
+            wallZ: -300, 
+            wallPassed: false, 
+            baseSpeed: 80, 
+            speedMultiplier: 1.0,
+            
+            playerY: 0,
+            isJumping: false,
+            jumpVelocity: 0,
+            
+            // アイテム関連
+            itemActive: false,
+            itemTimer: 0, 
+            itemLane: 0,
+            itemIsHigh: false,
+            healItemSpawnCount: 0,
+
+            lanePositions: [-28, 0, 28] // 3レーン
+        };
+        // --- Three.js Setup ---
+        let scene, camera, renderer, clock;
+        let playerMesh, gridHelper, itemMesh;
+
+        // 画面の横幅に合わせてカメラの視野角を計算する関数
+        function calculateFov(aspect) {
+            const tanX = 1.5;
+            const tanY = tanX / aspect;
+            let fov = 2 * Math.atan(tanY) * (180 / Math.PI);
+            return Math.min(Math.max(fov, 60), 130);
+        }
+
+        function initThreeJS() {
+            const container = document.getElementById('game-container');
+            
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0xf1f5f9, 0.003); 
+
+            const aspect = window.innerWidth / window.innerHeight;
+            const fov = calculateFov(aspect);
+            camera = new THREE.PerspectiveCamera(fov, aspect, 0.1, 1000);
+            camera.position.set(0, 28, 60); 
+            camera.lookAt(0, 10, 0);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            container.appendChild(renderer.domElement);
+
+            clock = new THREE.Clock();
+
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+            scene.add(ambientLight);
+            
+            const dirLight = new THREE.DirectionalLight(0xffffff, 1);
+            dirLight.position.set(0, 50, 50);
+            scene.add(dirLight);
+
+            // Player (Image Sprite)
+            playerMesh = new THREE.Group();
+            
+            const textureLoader = new THREE.TextureLoader();
+            textureLoader.crossOrigin = "Anonymous"; // CORS（セキュリティ制限）回避設定
+            // 3Dで読み込めるように、GitHubのRaw画像URL（直リンク）に変更
+            const playerImgUrl = 'https://raw.githubusercontent.com/shojinottenglish/running-smile/main/%E3%81%93%E3%81%AE%E3%81%BE%E3%81%BE%E3%81%A7%E3%80%81%E9%A1%94%E3%81%A0%E3%81%91%E7%AC%91%E9%A1%94%E3%81%AB%E3%81%97%E3%81%88t_202606060621.png';
+            const playerTexture = textureLoader.load(playerImgUrl);
+            
+            // 画像のアスペクト比に合わせたサイズ設定
+            const playerGeo = new THREE.PlaneGeometry(12, 15); 
+            const playerMaterial = new THREE.MeshBasicMaterial({ 
+                map: playerTexture, 
+                transparent: true, 
+                alphaTest: 0.5, // 透過部分を綺麗に抜く処理
+                side: THREE.DoubleSide
+            });
+            
+            const spritePlane = new THREE.Mesh(playerGeo, playerMaterial);
+            spritePlane.position.y = 7.5; 
+            // カメラが斜め上から見下ろしているため、板が真っ直ぐ見えるように奥へ少し傾ける
+            spritePlane.rotation.x = -0.2;
+            
+            playerMesh.add(spritePlane);
+            playerMesh.userData.sprite = spritePlane;
+
+            playerMesh.position.set(0, 0, 30);
+            scene.add(playerMesh);
+
+            gridHelper = new THREE.GridHelper(400, 40, 0x00aaff, 0xcbd5e1);
+            gridHelper.position.y = 0;
+            scene.add(gridHelper);
+
+            const itemGeo = new THREE.OctahedronGeometry(5);
+            const itemMat = new THREE.MeshStandardMaterial({
+                color: 0xff33aa,
+                emissive: 0xff0055,
+                emissiveIntensity: 0.8,
+                wireframe: true
+            });
+            itemMesh = new THREE.Mesh(itemGeo, itemMat);
+
+            window.addEventListener('resize', onWindowResize);
+            setupInput();
+            
+            animate();
+        }
+
+        function createTextTexture(text) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1024;
+            canvas.height = 595;
+            const ctx = canvas.getContext('2d');
+            
+            ctx.fillStyle = 'rgba(20, 15, 30, 0.98)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            ctx.strokeStyle = '#0ff';
+            ctx.lineWidth = 24;
+            ctx.strokeRect(12, 12, canvas.width-24, canvas.height-24);
+
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            
+            let fontSize = 160;
+            if (text.length > 5) fontSize = 120;
+            if (text.length > 10) fontSize = 85;
+            if (text.length > 15) fontSize = 65;
+            if (text.length > 20) fontSize = 45; 
+            
+            ctx.font = `900 ${fontSize}px 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif`;
+            
+            ctx.shadowColor = '#000000';
+            ctx.shadowBlur = 10;
+            ctx.shadowOffsetX = 5;
+            ctx.shadowOffsetY = 5;
+
+            ctx.lineWidth = 6;
+            ctx.strokeStyle = '#000000';
+            ctx.fillStyle = '#ffffff';
+
+            function drawTextWithOutline(txt, x, y) {
+                ctx.strokeText(txt, x, y);
+                ctx.fillText(txt, x, y);
+            }
+
+            // 選択肢が長い場合はスペースで分割して改行表示する
+            if (text.length > 12 && text.includes(' ')) {
+                const words = text.split(' ');
+                const mid = Math.floor(words.length / 2);
+                const line1 = words.slice(0, mid).join(' ');
+                const line2 = words.slice(mid).join(' ');
+                drawTextWithOutline(line1, canvas.width/2, canvas.height/2 - fontSize * 0.7);
+                drawTextWithOutline(line2, canvas.width/2, canvas.height/2 + fontSize * 0.7);
+            } else {
+                drawTextWithOutline(text, canvas.width/2, canvas.height/2);
+            }
+
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.generateMipmaps = false;
+            texture.minFilter = THREE.LinearFilter;
+            texture.magFilter = THREE.LinearFilter;
+            
+            return texture;
+        }
+
+        function shuffle(array) {
+            let currentIndex = array.length, randomIndex;
+            while (currentIndex != 0) {
+                randomIndex = Math.floor(Math.random() * currentIndex);
+                currentIndex--;
+                [array[currentIndex], array[randomIndex]] = [array[randomIndex], array[currentIndex]];
+            }
+            return array;
+        }
+
+        function spawnNextQuestion() {
+            gameState.walls.forEach(mesh => scene.remove(mesh));
+            gameState.walls = [];
+            gameState.wallPassed = false;
+
+            if (gameState.questionIndex >= gameState.maxQuestions) {
+                triggerVictory();
+                return;
+            }
+
+            const currentQ = gameState.currentQuestions[gameState.questionIndex];
+            
+            // 問題文の表示（問題番号を削除）
+            let promptHtml = currentQ.text;
+            document.getElementById('en-prompt').innerHTML = promptHtml;
+            
+            // ジャンプギミック（約25%の確率で全て不正解の壁）
+            gameState.currentIsAllWrong = Math.random() < 0.25;
+            
+            let options = [];
+            let correctOptText = currentQ.opts[currentQ.ans];
+            let wrongOptsTexts = currentQ.opts.filter((_, idx) => idx !== currentQ.ans);
+
+            if (gameState.currentIsAllWrong) {
+                options = [
+                    { text: wrongOptsTexts[0], isCorrect: false },
+                    { text: wrongOptsTexts[1], isCorrect: false },
+                    { text: wrongOptsTexts[2], isCorrect: false }
+                ];
+                shuffle(options);
+                gameState.correctLane = -1; // 正解なし
+            } else {
+                shuffle(wrongOptsTexts);
+                options = [
+                    { text: correctOptText, isCorrect: true },
+                    { text: wrongOptsTexts[0], isCorrect: false },
+                    { text: wrongOptsTexts[1], isCorrect: false }
+                ];
+                shuffle(options);
+                gameState.correctLane = options.findIndex(o => o.isCorrect);
+            }
+
+            // 3つの壁を生成
+            const wallGeo = new THREE.PlaneGeometry(26, 18);
+            
+            for (let i = 0; i < 3; i++) {
+                const opt = options[i];
+                const tex = createTextTexture(opt.text); 
+                const mat = new THREE.MeshBasicMaterial({ 
+                    map: tex, transparent: true, side: THREE.DoubleSide
+                });
+                
+                const wall = new THREE.Mesh(wallGeo, mat);
+                wall.position.set(gameState.lanePositions[i], 12, -300); 
+                scene.add(wall);
+                gameState.walls.push(wall);
+            }
+
+            gameState.wallZ = -300;
+            gameState.speedMultiplier = 1.0;
+
+            if (gameState.lives === 1 && !gameState.itemActive && gameState.healItemSpawnCount < 2) {
+                gameState.healItemSpawnCount++;
+                gameState.itemActive = true;
+                gameState.itemTimer = 1.5; 
+                gameState.itemLane = Math.floor(Math.random() * 3);
+                gameState.itemIsHigh = Math.random() > 0.5;
+                
+                itemMesh.position.set(
+                    gameState.lanePositions[gameState.itemLane],
+                    gameState.itemIsHigh ? 16 : 5, 
+                    30 
+                );
+                scene.add(itemMesh);
+            }
+        }
+
+        let touchStartX = 0;
+        let touchStartY = 0;
+        
+        function setupInput() {
+            document.addEventListener('touchmove', (e) => {
+                if (gameState.status === 'playing') e.preventDefault();
+            }, {passive: false});
+
+            window.addEventListener('touchstart', (e) => {
+                touchStartX = e.touches[0].clientX;
+                touchStartY = e.touches[0].clientY;
+            }, {passive: false});
+
+            window.addEventListener('touchend', (e) => {
+                if (gameState.status !== 'playing') return;
+                const touchEndX = e.changedTouches[0].clientX;
+                const touchEndY = e.changedTouches[0].clientY;
+                
+                const diffX = touchEndX - touchStartX;
+                const diffY = touchEndY - touchStartY;
+                
+                if (Math.abs(diffX) > Math.abs(diffY)) {
+                    if (diffX > 40) {
+                        gameState.playerLane = Math.min(2, gameState.playerLane + 1); 
+                    } else if (diffX < -40) {
+                        gameState.playerLane = Math.max(0, gameState.playerLane - 1); 
+                    }
+                } else {
+                    if (diffY < -40 && !gameState.isJumping) {
+                        jump(); 
+                    }
+                }
+            }, {passive: false});
+
+            window.addEventListener('keydown', (e) => {
+                if (gameState.status !== 'playing') return;
+                if (e.key === 'ArrowLeft') {
+                    gameState.playerLane = Math.max(0, gameState.playerLane - 1);
+                } else if (e.key === 'ArrowRight') {
+                    gameState.playerLane = Math.min(2, gameState.playerLane + 1);
+                } else if (e.key === 'ArrowUp' && !gameState.isJumping) {
+                    jump();
+                }
+            });
+        }
+
+        function jump() {
+            gameState.isJumping = true;
+            gameState.jumpVelocity = 150; 
+        }
+
+        function damageEffect() {
+            const overlay = document.getElementById('damage-overlay');
+            overlay.style.opacity = '1';
+            setTimeout(() => { overlay.style.opacity = '0'; }, 300);
+            
+            camera.position.x += (Math.random() - 0.5) * 8;
+            camera.position.y += (Math.random() - 0.5) * 8;
+        }
+
+        function healEffect() {
+            const overlay = document.getElementById('heal-overlay');
+            overlay.style.opacity = '1';
+            setTimeout(() => { overlay.style.opacity = '0'; }, 300);
+        }
+
+        function speedUpEffect() {
+            const el = document.getElementById('speedup-text');
+            el.style.opacity = '1';
+            setTimeout(() => { el.style.opacity = '0'; }, 1500);
+        }
+
+        function populateReviewList(containerId) {
+            const container = document.getElementById(containerId);
+            container.innerHTML = ''; 
+
+            if (gameState.mistakes.length === 0) {
+                container.innerHTML = '<p class="text-center text-yellow-300 font-bold py-4 text-xl">全問正解！完璧です！✨</p>';
+                return;
+            }
+
+            let html = '<div class="review-header">間違えた問題の復習</div>';
+            gameState.mistakes.forEach(m => {
+                const correctOpt = m.opts[m.ans];
+                html += `
+                    <div class="review-item">
+                        <div class="review-en text-sm">${m.text.replace(/\n/g, '<br>')}</div>
+                        <div class="review-jp mt-1">正解: ${correctOpt}</div>
+                    </div>
+                `;
+            });
+            container.innerHTML = html;
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = clock.getDelta();
+
+            if (gameState.status === 'playing') {
+                const targetX = gameState.lanePositions[gameState.playerLane];
+                playerMesh.position.x += (targetX - playerMesh.position.x) * 15 * delta;
+                
+                if (gameState.isJumping) {
+                    gameState.playerY += gameState.jumpVelocity * delta;
+                    gameState.jumpVelocity -= 250 * delta; 
+                    
+                    if (gameState.playerY <= 0) {
+                        gameState.playerY = 0;
+                        gameState.isJumping = false;
+                        gameState.jumpVelocity = 0;
+                    }
+                }
+                playerMesh.position.y = gameState.playerY;
+                
+                const time = clock.getElapsedTime();
+                
+                if (!gameState.isJumping) {
+                    // アニメーションをスピードに依存せず、一定のゆっくりした速度に変更
+                    const animSpeed = 4; 
+                    const swing = Math.sin(time * animSpeed); 
+                    const bounce = Math.abs(Math.sin(time * animSpeed)); 
+                    
+                    // 揺れ幅とバウンドを小さく
+                    playerMesh.userData.sprite.rotation.z = swing * 0.03;
+                    playerMesh.userData.sprite.position.y = 7.5 + bounce * 0.8;
+                } else {
+                    // ジャンプ中は固定
+                    playerMesh.userData.sprite.rotation.z = 0;
+                    playerMesh.userData.sprite.position.y = 7.5;
+                }
+
+                camera.position.x += (0 - camera.position.x) * 5 * delta;
+                camera.position.y += (28 + (gameState.playerY * 0.5) - camera.position.y) * 5 * delta; 
+
+                const moveDist = (gameState.baseSpeed * gameState.speedMultiplier) * delta;
+                gridHelper.position.z += moveDist;
+                if (gridHelper.position.z > 40) gridHelper.position.z = 0;
+
+                gameState.wallZ += moveDist;
+                gameState.walls.forEach(wall => {
+                    wall.position.z = gameState.wallZ;
+                });
+
+                if (gameState.itemActive) {
+                    gameState.itemTimer -= delta;
+                    itemMesh.rotation.y += 5 * delta;
+                    itemMesh.rotation.x += 3 * delta;
+                    const bounceScale = 1.0 + Math.sin(gameState.itemTimer * 10) * 0.2;
+                    itemMesh.scale.set(bounceScale, bounceScale, bounceScale);
+
+                    if (gameState.playerLane === gameState.itemLane) {
+                        const isPlayerJumping = gameState.playerY > 8;
+                        if (gameState.itemIsHigh === isPlayerJumping) {
+                            gameState.lives++;
+                            updateLivesUI();
+                            healEffect();
+                            scene.remove(itemMesh);
+                            gameState.itemActive = false;
+                        }
+                    }
+
+                    if (gameState.itemActive && gameState.itemTimer <= 0) {
+                        scene.remove(itemMesh);
+                        gameState.itemActive = false;
+                    }
+                }
+
+                if (gameState.wallZ > 28 && !gameState.wallPassed) {
+                    gameState.wallPassed = true;
+                    let success = false;
+                    const currentQ = gameState.currentQuestions[gameState.questionIndex];
+
+                    if (gameState.currentIsAllWrong) {
+                        if (gameState.isJumping && gameState.playerY > 10) {
+                            success = true;
+                        }
+                    } else {
+                        if (gameState.playerLane === gameState.correctLane && !gameState.isJumping) {
+                            success = true;
+                        }
+                    }
+
+                    if (success) {
+                        gameState.score++;
+                        document.getElementById('score-display').innerText = gameState.score;
+                        
+                        if (gameState.score > 0 && gameState.score % 5 === 0) {
+                            gameState.baseSpeed *= 1.1;
+                            speedUpEffect();
+                        }
+
+                        gameState.speedMultiplier = 3.0; 
+                        
+                        if (!gameState.currentIsAllWrong) {
+                           gameState.walls.forEach(w => w.visible = false);
+                        }
+                        
+                        gameState.questionIndex++;
+                        setTimeout(() => { if(gameState.status === 'playing') spawnNextQuestion(); }, 200);
+                        
+                    } else {
+                        if (!gameState.mistakes.find(m => m.id === currentQ.id)) {
+                            gameState.mistakes.push(currentQ);
+                        }
+
+                        gameState.lives--;
+                        updateLivesUI();
+                        damageEffect();
+                        
+                        if (gameState.lives <= 0) {
+                            triggerGameOver();
+                        } else {
+                            gameState.questionIndex++;
+                            setTimeout(() => { if(gameState.status === 'playing') spawnNextQuestion(); }, 400);
+                        }
+                    }
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function showScreen(screenId) {
+            document.querySelectorAll('.screen').forEach(s => s.classList.add('hidden'));
+            if(screenId) document.getElementById(screenId).classList.remove('hidden');
+        }
+
+        function updateLivesUI() {
+            let hearts = '';
+            for(let i=0; i<3; i++) hearts += (i < gameState.lives) ? '❤️' : '🖤';
+            document.getElementById('lives-display').innerText = hearts;
+        }
+
+        function startGame(category) {
+            gameState.status = 'playing';
+            gameState.currentCategory = category;
+            gameState.score = 0;
+            gameState.lives = 3;
+            gameState.questionIndex = 0;
+            gameState.baseSpeed = 80;
+            gameState.mistakes = []; 
+            gameState.playerLane = 1; 
+            gameState.playerY = 0;
+            gameState.isJumping = false;
+            gameState.healItemSpawnCount = 0;
+            
+            if (gameState.itemActive) {
+                scene.remove(itemMesh);
+                gameState.itemActive = false;
+            }
+            
+            let categoryQuestions = [...QUESTIONS_DATA[category]];
+            let shuffled = shuffle(categoryQuestions);
+            gameState.currentQuestions = shuffled;
+            gameState.maxQuestions = shuffled.length;
+            
+            document.getElementById('score-display').innerText = '0';
+            document.getElementById('max-score-display').innerText = gameState.maxQuestions;
+            document.getElementById('victory-text').innerText = `全問連続クリア達成！`;
+            updateLivesUI();
+            
+            showScreen(null); 
+            document.getElementById('hud').classList.remove('hidden');
+            
+            spawnNextQuestion();
+        }
+
+        function triggerGameOver() {
+            gameState.status = 'gameover';
+            document.getElementById('hud').classList.add('hidden');
+            populateReviewList('gameover-review');
+            showScreen('screen-gameover');
+        }
+
+        function triggerVictory() {
+            gameState.status = 'victory';
+            document.getElementById('hud').classList.add('hidden');
+            populateReviewList('victory-review');
+            showScreen('screen-victory');
+        }
+
+        function onWindowResize() {
+            const aspect = window.innerWidth / window.innerHeight;
+            camera.aspect = aspect;
+            camera.fov = calculateFov(aspect);
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        initThreeJS();
+    </script>
+</body>
+</html>
